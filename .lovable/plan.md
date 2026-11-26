@@ -1,21 +1,20 @@
-## Stretch Logo on Invoice PDF
+## Keep Invoice Details After PDF Generation
 
 ### Goal
-Slightly stretch the logo image on the invoice PDF both horizontally and vertically so it is clearly visible, while keeping every other element's alignment unchanged.
+Generating an invoice PDF must not submit or reload the invoice page, so entered details remain available until the user explicitly clears them.
 
-### Current State
-- Logo is drawn as a perfect square: 16mm × 16mm
-- Positioned at the top-right corner
+### Changes
+- Prevent the Generate PDF button from submitting the surrounding invoice form.
+- Keep entered customer, route, item, and note values after a successful download.
+- Add a Clear action that asks before discarding the current draft, then resets fields and selections and restores one blank item with UOM `BOX`.
+- Keep the existing invoice PDF layout, numbering, and saved invoice records unchanged.
 
-### Change
-- Change `logoSize` from a single value to separate width and height variables
-- Increase width slightly (e.g., 18mm) for horizontal stretch
-- Increase height slightly (e.g., 17mm) for vertical stretch
-- Keep the same top-right corner position so nothing else shifts
+### Technical Details
+- Add a form-submit guard and explicit button types.
+- Pass a clear callback into the invoice summary controls; use the form's reset API and reset local route/item state together.
+- Prevent duplicate generation while a PDF is being created and show a clear in-progress state.
 
 ### Verification
-- Generate a test PDF and visually confirm the logo is more visible
-- Confirm TAX INVOICE header, Invoice No, Date, and all other elements remain in their exact original positions
-
-### Files Modified
-- `src/lib/pdf-generator.ts` (the logo `addImage` call, ~line 72)
+- Generate a PDF from entered invoice details and confirm the download starts without navigating away or clearing the fields.
+- Clear the draft and confirm editable fields reset, while the default item row uses `BOX`.
+- Confirm the app build succeeds and the PDF layout remains unchanged.
