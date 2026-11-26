@@ -28,6 +28,20 @@ const invoiceSchema = z.object({
   notes: z.string().optional(),
 });
 
+const createEmptyInvoiceItem = (): InvoiceItem => ({
+  id: `item-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`,
+  description: "",
+  quantity: 1,
+  uom: "BOX",
+  rate: 0,
+  gstRate: 0,
+  hsnCode: "",
+  itemsLeft: "",
+  amount: 0,
+  gstAmount: 0,
+  totalAmount: 0,
+});
+
 const CreateInvoice = () => {
   const { user, credits, isUnlimited, refreshCredits } = useAuth();
   const { toast } = useToast();
@@ -35,22 +49,8 @@ const CreateInvoice = () => {
   const [selectedRouteId, setSelectedRouteId] = useState<string>("");
   const { customers } = useRouteCustomers(user?.id, selectedRouteId);
   const [selectedCustomerId, setSelectedCustomerId] = useState<string>("");
-  
-  const [items, setItems] = useState<InvoiceItem[]>([
-    {
-      id: `item-${Date.now()}`,
-      description: "",
-      quantity: 1,
-      uom: "BOX",
-      rate: 0,
-      gstRate: 0,
-      hsnCode: "",
-      itemsLeft: "",
-      amount: 0,
-      gstAmount: 0,
-      totalAmount: 0,
-    },
-  ]);
+  const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
+  const [items, setItems] = useState<InvoiceItem[]>(() => [createEmptyInvoiceItem()]);
 
   const form = useForm<InvoiceFormData>({
     resolver: zodResolver(invoiceSchema),
@@ -67,6 +67,25 @@ const CreateInvoice = () => {
 
   const { register, handleSubmit, setValue, watch, formState: { errors, isValid } } = form;
   const watchedValues = watch();
+
+  const handleClearInvoice = () => {
+    const emptyItems = [createEmptyInvoiceItem()];
+    form.reset({
+      clientName: "",
+      clientAddress: "",
+      clientPhone: "",
+      clientGstNumber: "",
+      items: emptyItems,
+      notes: "",
+    });
+    setItems(emptyItems);
+    setSelectedRouteId("");
+    setSelectedCustomerId("");
+    toast({
+      title: "Invoice cleared",
+      description: "The current invoice details have been cleared.",
+    });
+  };
 
   // Handle customer selection
   useEffect(() => {
@@ -164,10 +183,12 @@ const CreateInvoice = () => {
       });
       return;
     }
-    
+
+    if (isGeneratingPdf) return;
+    setIsGeneratingPdf(true);
 
     try {
-      const success = await generateInvoicePDF(
+      await generateInvoicePDF(
         { ...watchedValues, items },
         summary,
         user?.id
@@ -185,6 +206,8 @@ const CreateInvoice = () => {
         description: "Please try again",
         variant: "destructive",
       });
+    } finally {
+      setIsGeneratingPdf(false);
     }
   };
 
@@ -196,7 +219,7 @@ const CreateInvoice = () => {
           <p className="text-muted-foreground">Generate professional GST-compliant invoices with automatic calculations</p>
         </div>
 
-        <form className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <form onSubmit={(event) => event.preventDefault()} className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           <div className="lg:col-span-2 space-y-6">
             <EnterpriseDetailsCard />
             
@@ -257,7 +280,9 @@ const CreateInvoice = () => {
               summary={summary} 
               formData={{ ...watchedValues, items }} 
               isValid={canGeneratePDF}
+              isGeneratingPdf={isGeneratingPdf}
               onGeneratePDF={handleGeneratePDF}
+              onClear={handleClearInvoice}
             />
           </div>
         </form>

@@ -1,19 +1,34 @@
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Download, Send, Save } from "lucide-react";
+import { Download, Send, Save, Trash2 } from "lucide-react";
 import { InvoiceSummary as InvoiceSummaryType, InvoiceFormData } from "@/types/invoice";
 import { generateInvoicePDF } from "@/lib/pdf-generator";
 import { useToast } from "@/hooks/use-toast";
+import { useState } from "react";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
 
 interface InvoiceSummaryProps {
   summary: InvoiceSummaryType;
   formData: InvoiceFormData;
   isValid: boolean;
+  isGeneratingPdf: boolean;
   onGeneratePDF: () => void;
+  onClear: () => void;
 }
 
-export const InvoiceSummary = ({ summary, formData, isValid, onGeneratePDF }: InvoiceSummaryProps) => {
+export const InvoiceSummary = ({ summary, formData, isValid, isGeneratingPdf, onGeneratePDF, onClear }: InvoiceSummaryProps) => {
   const { toast } = useToast();
+  const [clearDialogOpen, setClearDialogOpen] = useState(false);
 
   const handleEmailToClient = () => {
     if (!isValid) {
@@ -90,15 +105,51 @@ export const InvoiceSummary = ({ summary, formData, isValid, onGeneratePDF }: In
 
       <div className="space-y-3">
         <Button 
+          type="button"
           variant="hero" 
           size="lg" 
           className="w-full"
           onClick={onGeneratePDF}
+          disabled={isGeneratingPdf}
+          aria-busy={isGeneratingPdf}
         >
           <Download className="w-5 h-5" />
-          Generate PDF
+          {isGeneratingPdf ? "Generating PDF…" : "Generate PDF"}
         </Button>
+        <AlertDialog open={clearDialogOpen} onOpenChange={setClearDialogOpen}>
+          <AlertDialogTrigger asChild>
+            <Button
+              type="button"
+              variant="outline"
+              size="lg"
+              className="w-full"
+              disabled={isGeneratingPdf}
+            >
+              <Trash2 className="w-5 h-5" />
+              Clear invoice
+            </Button>
+          </AlertDialogTrigger>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>Clear this invoice?</AlertDialogTitle>
+              <AlertDialogDescription>
+                This will clear the details entered on this screen. Invoices already saved in history will not change.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel type="button">Keep editing</AlertDialogCancel>
+              <AlertDialogAction
+                type="button"
+                onClick={onClear}
+                className="bg-destructive hover:bg-destructive/90"
+              >
+                Clear invoice
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
         <Button 
+          type="button"
           variant="outline" 
           size="lg" 
           className="w-full"
@@ -108,6 +159,7 @@ export const InvoiceSummary = ({ summary, formData, isValid, onGeneratePDF }: In
           Email to Client
         </Button>
         <Button 
+          type="button"
           variant="secondary" 
           size="lg" 
           className="w-full"
