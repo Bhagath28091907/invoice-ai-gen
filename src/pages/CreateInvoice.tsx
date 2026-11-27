@@ -4,11 +4,21 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { Toaster } from "@/components/ui/toaster";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
-import { ClientInformationForm } from "@/components/invoice/ClientInformationForm";
-import { EnterpriseDetailsCard } from "@/components/invoice/EnterpriseDetailsCard";
-import { ItemsForm } from "@/components/invoice/ItemsForm";
-import { InvoiceSummary } from "@/components/invoice/InvoiceSummary";
-import { InvoiceFormData, InvoiceItem, ENTERPRISE_DETAILS } from "@/types/invoice";
+import { Button } from "@/components/ui/button";
+import { Download, Trash2, Save, Send } from "lucide-react";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
+import { InvoiceBillSheet } from "@/components/invoice/InvoiceBillSheet";
+import { InvoiceFormData, InvoiceItem } from "@/types/invoice";
 import { calculateInvoiceSummary } from "@/lib/invoice-calculations";
 import { generateInvoicePDF } from "@/lib/pdf-generator";
 import { useAuth } from "@/hooks/useAuth";
@@ -32,9 +42,9 @@ const createEmptyInvoiceItem = (): InvoiceItem => ({
   id: `item-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`,
   description: "",
   quantity: 1,
-  uom: "BOX",
+  uom: "case",
   rate: 0,
-  gstRate: 0,
+  gstRate: 5,
   hsnCode: "",
   itemsLeft: "",
   amount: 0,
@@ -43,14 +53,16 @@ const createEmptyInvoiceItem = (): InvoiceItem => ({
 });
 
 const CreateInvoice = () => {
-  const { user, credits, isUnlimited, refreshCredits } = useAuth();
+  const { user } = useAuth();
   const { toast } = useToast();
   const { routes } = useRoutes(user?.id);
   const [selectedRouteId, setSelectedRouteId] = useState<string>("");
   const { customers } = useRouteCustomers(user?.id, selectedRouteId);
   const [selectedCustomerId, setSelectedCustomerId] = useState<string>("");
   const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
+  const [clearDialogOpen, setClearDialogOpen] = useState(false);
   const [items, setItems] = useState<InvoiceItem[]>(() => [createEmptyInvoiceItem()]);
+  const [invoiceNumberStr, setInvoiceNumberStr] = useState<string>("KD-2627-000001");
 
   const form = useForm<InvoiceFormData>({
     resolver: zodResolver(invoiceSchema),
@@ -65,8 +77,33 @@ const CreateInvoice = () => {
     },
   });
 
-  const { register, handleSubmit, setValue, watch, formState: { errors, isValid } } = form;
+  const { register, setValue, watch, formState: { errors } } = form;
   const watchedValues = watch();
+
+  // Load sequential invoice number
+  useEffect(() => {
+    const fetchInvoiceNumber = async () => {
+      try {
+        let num = 1;
+        if (user?.id) {
+          const { count } = await supabase
+            .from('invoices')
+            .select('*', { count: 'exact', head: true })
+            .eq('user_id', user.id);
+          num = (count || 0) + 1;
+        } else {
+          const existingInvoices = JSON.parse(localStorage.getItem('invoiceHistory') || '[]');
+          num = existingInvoices.length + 1;
+        }
+        const yr = new Date().getFullYear().toString().slice(-2);
+        const nextYr = (new Date().getFullYear() + 1).toString().slice(-2);
+        setInvoiceNumberStr(`KD-${yr}${nextYr}-${num.toString().padStart(6, '0')}`);
+      } catch (e) {
+        console.error(e);
+      }
+    };
+    fetchInvoiceNumber();
+  }, [user?.id]);
 
   const handleClearInvoice = () => {
     const emptyItems = [createEmptyInvoiceItem()];
@@ -81,6 +118,7 @@ const CreateInvoice = () => {
     setItems(emptyItems);
     setSelectedRouteId("");
     setSelectedCustomerId("");
+    setClearDialogOpen(false);
     toast({
       title: "Invoice cleared",
       description: "The current invoice details have been cleared.",
@@ -128,14 +166,14 @@ const CreateInvoice = () => {
     setValue("items", items, { shouldValidate: true });
   }, [items, setValue]);
 
-  // Calculate summary whenever items change (always use Karnataka state for enterprise)
+  // Calculate summary whenever items change
   const summary = calculateInvoiceSummary(
     items,
-    "karnataka", // Enterprise state is always Karnataka
-    "karnataka"  // Simplified - all invoices treated as same state
+    "karnataka",
+    "karnataka"
   );
 
-  // Check if form is valid for PDF generation (do not rely solely on RHF isValid)
+  // Check if form is valid for PDF generation
   const canGeneratePDF = (
     items.length > 0 &&
     items.some(item => item.description && item.quantity > 0 && item.rate > 0) &&
@@ -143,30 +181,10 @@ const CreateInvoice = () => {
   );
 
   const handleGeneratePDF = async () => {
-    const currentValues = form.getValues();
-    console.log("Generate PDF clicked - Full Debug", { 
-      isValid, 
-      itemsLength: items.length, 
-      itemsValid: items.some(item => item.description && item.quantity > 0 && item.rate > 0),
-      isUnlimited, 
-      credits,
-      canGeneratePDF,
-      formErrors: errors,
-      currentValues,
-      items: items
-    });
-    
-    // More detailed validation checks
     const requiredFields = ['clientName', 'clientAddress', 'clientPhone'];
     const missingFields = requiredFields.filter(field => !watchedValues[field as keyof typeof watchedValues]);
     const validItems = items.filter(item => item.description && item.quantity > 0 && item.rate > 0);
-    
-    console.log("Detailed validation:", {
-      missingFields,
-      validItemsCount: validItems.length,
-      totalItemsCount: items.length
-    });
-    
+
     if (!canGeneratePDF) {
       let errorMessage = "Please fix the following issues: ";
       if (missingFields.length > 0) {
@@ -194,8 +212,6 @@ const CreateInvoice = () => {
         user?.id
       );
 
-      // PDF generated successfully - no credit deduction needed
-
       toast({
         title: "Invoice generated successfully!",
         description: "Your invoice has been downloaded",
@@ -212,79 +228,122 @@ const CreateInvoice = () => {
   };
 
   return (
-    <div className="container mx-auto px-4 py-8">
-      <div className="max-w-6xl mx-auto">
-        <div className="mb-8">
-          <h1 className="text-3xl font-bold text-foreground mb-2">Create GST Invoice</h1>
-          <p className="text-muted-foreground">Generate professional GST-compliant invoices with automatic calculations</p>
+    <div className="container mx-auto px-2 md:px-4 py-6">
+      <div className="max-w-5xl mx-auto space-y-6">
+        {/* Header & Quick Route/Customer Selector Toolbar */}
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-card border rounded-lg p-4 shadow-sm">
+          <div className="space-y-1">
+            <h1 className="text-xl md:text-2xl font-bold tracking-tight">Create GST Invoice</h1>
+            <p className="text-xs text-muted-foreground">
+              Official Kalyani Enterprises Tax Invoice billing layout
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              variant="default"
+              size="sm"
+              onClick={handleGeneratePDF}
+              disabled={isGeneratingPdf}
+              className="bg-primary hover:bg-primary/90 text-primary-foreground font-semibold px-4"
+            >
+              <Download className="w-4 h-4 mr-1.5" />
+              {isGeneratingPdf ? "Generating PDF…" : "Generate PDF (A5)"}
+            </Button>
+
+            <AlertDialog open={clearDialogOpen} onOpenChange={setClearDialogOpen}>
+              <AlertDialogTrigger asChild>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={isGeneratingPdf}
+                >
+                  <Trash2 className="w-4 h-4 mr-1.5" />
+                  Clear
+                </Button>
+              </AlertDialogTrigger>
+              <AlertDialogContent>
+                <AlertDialogHeader>
+                  <AlertDialogTitle>Clear this invoice?</AlertDialogTitle>
+                  <AlertDialogDescription>
+                    This will clear all details entered on this bill. Invoices already saved in history will remain untouched.
+                  </AlertDialogDescription>
+                </AlertDialogHeader>
+                <AlertDialogFooter>
+                  <AlertDialogCancel type="button">Keep editing</AlertDialogCancel>
+                  <AlertDialogAction
+                    type="button"
+                    onClick={handleClearInvoice}
+                    className="bg-destructive hover:bg-destructive/90"
+                  >
+                    Clear invoice
+                  </AlertDialogAction>
+                </AlertDialogFooter>
+              </AlertDialogContent>
+            </AlertDialog>
+          </div>
         </div>
 
-        <form onSubmit={(event) => event.preventDefault()} className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          <div className="lg:col-span-2 space-y-6">
-            <EnterpriseDetailsCard />
-            
-            {/* Route and Customer Selection */}
-            <Card>
-              <CardHeader>
-                <CardTitle>Quick Select Customer</CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-4">
-                <div className="space-y-2">
-                  <Label htmlFor="route">Select Route</Label>
-                  <Select value={selectedRouteId} onValueChange={(value) => {
-                    setSelectedRouteId(value);
+        {/* Quick Customer Selection Card */}
+        <Card className="bg-muted/30">
+          <CardContent className="pt-4 pb-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <Label htmlFor="route" className="text-xs font-semibold">Quick Select Route</Label>
+                <Select
+                  value={selectedRouteId}
+                  onValueChange={(val) => {
+                    setSelectedRouteId(val);
                     setSelectedCustomerId("");
-                  }}>
-                    <SelectTrigger className="bg-background">
-                      <SelectValue placeholder="Choose a route" />
-                    </SelectTrigger>
-                    <SelectContent className="bg-popover border z-50">
-                      {routes.map((route) => (
-                        <SelectItem key={route.id} value={route.id}>
-                          {route.route_name}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-                
-                {selectedRouteId && (
-                  <div className="space-y-2">
-                    <Label htmlFor="customer">Select Customer</Label>
-                    <Select value={selectedCustomerId} onValueChange={setSelectedCustomerId}>
-                      <SelectTrigger className="bg-background">
-                        <SelectValue placeholder="Choose a customer" />
-                      </SelectTrigger>
-                      <SelectContent className="bg-popover border z-50">
-                        {customers.map((customer) => (
-                          <SelectItem key={customer.id} value={customer.id}>
-                            {customer.customer_name}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                )}
-              </CardContent>
-            </Card>
-            
-            <ClientInformationForm 
-              register={register} 
-            />
-            
-            <ItemsForm items={items} onItemsChange={setItems} />
-          </div>
+                  }}
+                >
+                  <SelectTrigger id="route" className="h-8 text-xs bg-background">
+                    <SelectValue placeholder="Select route..." />
+                  </SelectTrigger>
+                  <SelectContent className="bg-popover border z-50">
+                    {routes.map((route) => (
+                      <SelectItem key={route.id} value={route.id} className="text-xs">
+                        {route.route_name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
 
-          <div className="space-y-6">
-            <InvoiceSummary 
-              summary={summary} 
-              formData={{ ...watchedValues, items }} 
-              isValid={canGeneratePDF}
-              isGeneratingPdf={isGeneratingPdf}
-              onGeneratePDF={handleGeneratePDF}
-              onClear={handleClearInvoice}
-            />
-          </div>
+              <div className="space-y-1">
+                <Label htmlFor="customer" className="text-xs font-semibold">Select Customer</Label>
+                <Select
+                  value={selectedCustomerId}
+                  onValueChange={setSelectedCustomerId}
+                  disabled={!selectedRouteId}
+                >
+                  <SelectTrigger id="customer" className="h-8 text-xs bg-background">
+                    <SelectValue placeholder={selectedRouteId ? "Select customer..." : "Choose a route first"} />
+                  </SelectTrigger>
+                  <SelectContent className="bg-popover border z-50">
+                    {customers.map((customer) => (
+                      <SelectItem key={customer.id} value={customer.id} className="text-xs">
+                        {customer.customer_name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+
+        {/* Cloned Invoice Bill Sheet (Exact Match to PDF Page 1) */}
+        <form onSubmit={(e) => e.preventDefault()}>
+          <InvoiceBillSheet
+            formData={watchedValues}
+            items={items}
+            onItemsChange={setItems}
+            register={register}
+            invoiceNumber={invoiceNumberStr}
+          />
         </form>
       </div>
       <Toaster />

@@ -1,8 +1,5 @@
-
 import jsPDF from "jspdf";
-import html2canvas from "html2canvas";
 import { InvoiceFormData, InvoiceSummary, ENTERPRISE_DETAILS } from "@/types/invoice";
-import { numberToWords } from "./invoice-calculations";
 import { supabase } from "@/integrations/supabase/client";
 import logoAsset from "@/assets/kalyani-logo.jpeg.asset.json";
 
@@ -22,14 +19,13 @@ const loadLogoDataUrl = async (): Promise<string | null> => {
   }
 };
 
-
 export const generateInvoicePDF = async (
   formData: InvoiceFormData,
   summary: InvoiceSummary,
   userId?: string
 ): Promise<boolean> => {
   console.log("Starting PDF generation with data:", { formData, summary, userId });
-  
+
   // Get sequential invoice number
   let invoiceNumber = 1;
   try {
@@ -40,422 +36,301 @@ export const generateInvoicePDF = async (
         .eq('user_id', userId);
       invoiceNumber = (count || 0) + 1;
     } else {
-      // Fallback to localStorage count
       const existingInvoices = JSON.parse(localStorage.getItem('invoiceHistory') || '[]');
       invoiceNumber = existingInvoices.length + 1;
     }
   } catch (error) {
     console.error('Error getting invoice count:', error);
   }
-  
+
+  const invoiceNoFormatted = `KD-${new Date().getFullYear().toString().slice(-2)}${(new Date().getFullYear() + 1).toString().slice(-2)}-${invoiceNumber.toString().padStart(6, '0')}`;
+  const now = new Date();
+  const dateFormatted = `${now.getDate().toString().padStart(2, '0')}/${(now.getMonth() + 1).toString().padStart(2, '0')}/${now.getFullYear()} ${now.getHours().toString().padStart(2, '0')}:${now.getMinutes().toString().padStart(2, '0')}:${now.getSeconds().toString().padStart(2, '0')}`;
+
+  // A5 format: 148mm x 210mm
   const pdf = new jsPDF({
     format: 'a5',
     unit: 'mm'
   });
-  const pageWidth = pdf.internal.pageSize.width;
-  const pageHeight = pdf.internal.pageSize.height;
-  const margin = 8;
-  let yPos = 8;
 
-  // Invoice Number - Top Left
-  pdf.setFontSize(10);
-  pdf.setFont("helvetica", "bold");
-  pdf.setTextColor(0, 0, 0);
-  pdf.text(`Invoice No: ${invoiceNumber}`, margin, yPos);
+  const pageWidth = pdf.internal.pageSize.width; // 148
+  const pageHeight = pdf.internal.pageSize.height; // 210
+  const margin = 7;
+  const fullWidth = pageWidth - 2 * margin; // 134mm
 
-  // Date - directly below Invoice No (top-left)
-  pdf.text(`Date: ${new Date().toLocaleDateString('en-IN')}`, margin, yPos + 5);
+  // Outer border enclosing the invoice page
+  pdf.setDrawColor(0, 0, 0);
+  pdf.setLineWidth(0.4);
+  pdf.rect(margin, margin, fullWidth, pageHeight - 2 * margin);
 
-  // Logo - top right corner, nicely sized
+  let yPos = margin;
+
+  // 1. Header Section
+  // Logo top-right
   const logoDataUrl = await loadLogoDataUrl();
   if (logoDataUrl) {
-    const logoWidth = 22; // mm (stretched horizontally)
-    const logoHeight = 18; // mm (stretched vertically)
+    const logoW = 20;
+    const logoH = 14;
     try {
-      pdf.addImage(
-        logoDataUrl,
-        "JPEG",
-        pageWidth - margin - logoWidth,
-        yPos - 4,
-        logoWidth,
-        logoHeight
-      );
+      pdf.addImage(logoDataUrl, "JPEG", margin + fullWidth - logoW - 2, yPos + 2, logoW, logoH);
     } catch (e) {
       console.error("addImage failed", e);
     }
   }
 
-  // Header - TAX INVOICE centered (original position)
-  yPos = 15;
-  pdf.setFontSize(14);
-  pdf.text("TAX INVOICE", pageWidth / 2, yPos, { align: "center" });
-
-  // Full width layout (original position)
-  yPos = 20;
-  const fullWidth = pageWidth - 2 * margin;
-
-
-
-
-
-  // Enterprise Information - Full width (increased height for bank details)
-  pdf.setTextColor(0, 0, 0);
-  pdf.setFillColor(250, 250, 250);
-  pdf.rect(margin, yPos, fullWidth, 56, 'F');
-  pdf.setDrawColor(220, 220, 220);
-  pdf.rect(margin, yPos, fullWidth, 56);
-
-  pdf.setFontSize(9);
+  // Centered Header text
   pdf.setFont("helvetica", "bold");
-  pdf.text("BILL FROM:", margin + 2, yPos + 5);
-  
-  // Business Name
-  pdf.setFontSize(8);
-  pdf.setFont("helvetica", "normal");
-  pdf.text("Business Name:", margin + 2, yPos + 10);
-  
   pdf.setFontSize(10);
-  pdf.setFont("helvetica", "bold");
-  pdf.text(ENTERPRISE_DETAILS.businessName, margin + 2, yPos + 15);
-  
-  // Address
-  pdf.setFontSize(8);
-  pdf.setFont("helvetica", "normal");
-  pdf.text("Address:", margin + 2, yPos + 20);
-  
-  pdf.setFontSize(7);
-  pdf.text(ENTERPRISE_DETAILS.businessAddress, margin + 2, yPos + 25);
-  
-  // Phone and State in one row
-  pdf.setFontSize(8);
-  pdf.text("Phone:", margin + 2, yPos + 30);
-  pdf.text("State:", margin + 50, yPos + 30);
-  
-  pdf.setFontSize(7);
-  pdf.text(ENTERPRISE_DETAILS.businessPhone, margin + 13, yPos + 30);
-  pdf.text("Karnataka", margin + 59, yPos + 30);
-  
-  // GST Number and Food License in same row
-  pdf.setFontSize(8);
-  pdf.text("GST No:", margin + 2, yPos + 35);
-  pdf.text("Food Lic:", margin + 50, yPos + 35);
-  
-  pdf.setFontSize(7);
-  pdf.setFont("helvetica", "bold");
-  pdf.text(ENTERPRISE_DETAILS.gstNumber, margin + 17, yPos + 35);
-  pdf.text(ENTERPRISE_DETAILS.foodLicenseNumber, margin + 66, yPos + 35);
-  
-  // Vehicle Number - top right corner
-  pdf.setFontSize(8);
-  pdf.setFont("helvetica", "normal");
-  const vehicleX = pageWidth - margin - 45;
-  pdf.text("Vehicle No:", vehicleX, yPos + 10);
-  pdf.setFontSize(7);
-  pdf.setFont("helvetica", "bold");
-  pdf.text(ENTERPRISE_DETAILS.vehicleNumber, vehicleX + 20, yPos + 10);
-  
-  // Driver Name below Vehicle
-  pdf.setFontSize(8);
-  pdf.setFont("helvetica", "normal");
-  pdf.text("Driver Name:", vehicleX, yPos + 15);
-  pdf.setFontSize(7);
-  pdf.text("Maruthi N", vehicleX + 22, yPos + 15);
-  
-  // Email
-  pdf.setFontSize(8);
-  pdf.setFont("helvetica", "normal");
-  pdf.text("Email:", margin + 2, yPos + 40);
-  pdf.setFontSize(7);
-  pdf.text(ENTERPRISE_DETAILS.businessEmail, margin + 15, yPos + 40);
-  
-  // Bank Details Section (three clean columns with tidy spacing)
-  pdf.setFontSize(8);
-  pdf.setFont("helvetica", "bold");
-  pdf.text("Bank Details:", margin + 2, yPos + 45);
-
-  const bankRowY = yPos + 50;
-  const bankCol1 = margin + 2;
-  const bankCol2 = margin + fullWidth / 3;
-  const bankCol3 = margin + (2 * fullWidth) / 3;
-
-  pdf.setFont("helvetica", "normal");
-  pdf.setFontSize(7);
-  // labels
-  pdf.text("Bank Name:", bankCol1, bankRowY);
-  pdf.text("Account No.:", bankCol2, bankRowY);
-  pdf.text("IFSC Code:", bankCol3, bankRowY);
-
-  // values (bold) with a small gap after labels
-  pdf.setFont("helvetica", "bold");
-  pdf.text(ENTERPRISE_DETAILS.bankName, bankCol1 + pdf.getTextWidth("Bank Name:") + 2, bankRowY);
-  pdf.setFont("helvetica", "bold");
-  pdf.text(ENTERPRISE_DETAILS.accountNumber, bankCol2 + pdf.getTextWidth("Account No.:") + 2, bankRowY);
-  pdf.setFont("helvetica", "bold");
-  pdf.text(ENTERPRISE_DETAILS.ifscCode, bankCol3 + pdf.getTextWidth("IFSC Code:") + 2, bankRowY);
-
-  // Customer Information
-  yPos += 58;
   pdf.setTextColor(0, 0, 0);
-  pdf.setFillColor(248, 248, 248);
-  pdf.rect(margin, yPos, fullWidth, 26, 'F');
-  pdf.setDrawColor(220, 220, 220);
-  pdf.rect(margin, yPos, fullWidth, 26);
+  pdf.text("TAX INVOICE", margin + fullWidth / 2, yPos + 5, { align: "center" });
 
-  pdf.setFontSize(9);
+  pdf.setFontSize(13);
+  pdf.text(ENTERPRISE_DETAILS.businessName.toUpperCase(), margin + fullWidth / 2, yPos + 10.5, { align: "center" });
+
   pdf.setFont("helvetica", "bold");
-  pdf.text("BILL TO:", margin + 2, yPos + 6);
-  
-  pdf.setFontSize(11);
+  pdf.setFontSize(6.5);
+  const headerSub = `${ENTERPRISE_DETAILS.businessAddress}, Mob. : ${ENTERPRISE_DETAILS.businessPhone}`;
+  pdf.text(headerSub, margin + fullWidth / 2, yPos + 14.5, { align: "center" });
+
+  yPos += 17;
+
+  // Horizontal divider for GST & FSSAI
+  pdf.setLineWidth(0.3);
+  pdf.line(margin, yPos, margin + fullWidth, yPos);
+
+  // GST & FSSAI Banner Row
+  const bannerH = 5;
+  pdf.setFontSize(6.5);
   pdf.setFont("helvetica", "bold");
-  pdf.text(formData.clientName.toUpperCase(), margin + 2, yPos + 12);
-  
-  pdf.setFont("helvetica", "normal");
+  pdf.text(`GST No. : ${ENTERPRISE_DETAILS.gstNumber}`, margin + 2, yPos + 3.5);
+  pdf.text(`FSSAI No. : ${ENTERPRISE_DETAILS.foodLicenseNumber}`, margin + fullWidth - 2, yPos + 3.5, { align: "right" });
+
+  yPos += bannerH;
+  pdf.line(margin, yPos, margin + fullWidth, yPos);
+
+  // 2. Party Details & Invoice Metadata Split Section
+  const partyBoxH = 26;
+  const leftColW = 82; // Bill To Party
+  const rightColW = fullWidth - leftColW; // Invoice Metadata
+
+  // Vertical split line
+  pdf.line(margin + leftColW, yPos, margin + leftColW, yPos + partyBoxH);
+
+  // Left side: Bill To/Ship To Party Details
+  pdf.setFontSize(6.5);
+  pdf.setFont("helvetica", "bold");
+  pdf.text("Bill To/Ship To Party Details", margin + 2, yPos + 3.5);
+
   pdf.setFontSize(8);
-  
-  const clientAddressLines = formData.clientAddress.split('\n');
-  let clientYPos = yPos + 17;
-  clientAddressLines.forEach((line) => {
-    if (line.trim() && clientYPos < yPos + 21) {
-      pdf.text(line.trim(), margin + 2, clientYPos);
-      clientYPos += 3;
-    }
-  });
-  
-  if (formData.clientPhone && clientYPos < yPos + 23) {
-    pdf.text(`Phone: ${formData.clientPhone}`, margin + 2, clientYPos);
-    clientYPos += 3;
-  }
-  
-  if (formData.clientGstNumber && clientYPos < yPos + 26) {
-    pdf.text(`GST No: ${formData.clientGstNumber}`, margin + 2, clientYPos);
-  }
+  pdf.setFont("helvetica", "bold");
+  pdf.text((formData.clientName || "").toUpperCase(), margin + 2, yPos + 7.5);
 
-  // Items Table with HSN and UOM columns
-  yPos += 28;
-  const tableWidth = pageWidth - 2 * margin;
+  pdf.setFontSize(6.5);
+  pdf.setFont("helvetica", "normal");
+
+  const addrLines = pdf.splitTextToSize((formData.clientAddress || "").trim(), leftColW - 4);
+  let addrY = yPos + 11;
+  addrLines.slice(0, 2).forEach((line: string) => {
+    pdf.text(line, margin + 2, addrY);
+    addrY += 3;
+  });
+
+  pdf.text(`Mo. ${formData.clientPhone || ""}`, margin + 2, yPos + 17.5);
+  
+  let gstLine = `GST No. ${formData.clientGstNumber || ""}`;
+  pdf.text(gstLine, margin + 2, yPos + 21);
+  pdf.setFont("helvetica", "bold");
+  pdf.text(`Place of Supply : KARNATAKA`, margin + 2, yPos + 24.5);
+
+  // Right side: Invoice Details
+  pdf.setFont("helvetica", "bold");
+  pdf.setFontSize(7.5);
+  pdf.text(`Invoice No. ${invoiceNoFormatted}`, margin + leftColW + 2, yPos + 4.5);
+
+  pdf.setLineWidth(0.2);
+  pdf.line(margin + leftColW, yPos + 6.5, margin + fullWidth, yPos + 6.5);
+
+  pdf.setFontSize(6.5);
+  pdf.text(`Invoice Date : ${dateFormatted}`, margin + leftColW + 2, yPos + 10.5);
+  pdf.line(margin + leftColW, yPos + 12.5, margin + fullWidth, yPos + 12.5);
+
+  pdf.setFont("helvetica", "normal");
+  pdf.setFontSize(6.5);
+  pdf.text(`State : Karnataka`, margin + leftColW + 2, yPos + 16.5);
+  pdf.text(`Vehicle No : ${ENTERPRISE_DETAILS.vehicleNumber}`, margin + leftColW + 2, yPos + 20.5);
+
+  yPos += partyBoxH;
+  pdf.setLineWidth(0.3);
+  pdf.line(margin, yPos, margin + fullWidth, yPos);
+
+  // 3. Items Table Columns
+  // Full width = 134 mm
   const colWidths = {
-    serial: tableWidth * 0.07,
-    description: tableWidth * 0.29,
-    hsn: tableWidth * 0.13,
-    qty: tableWidth * 0.08,
-    uom: tableWidth * 0.08,
-    rate: tableWidth * 0.11,
-    gst: tableWidth * 0.08,
-    amount: tableWidth * 0.16,
+    sr: 7,
+    product: 45,
+    qty: 8,
+    uom: 9,
+    amount: 14,
+    taxable: 14,
+    gstPct: 9,
+    gstAmt: 12,
+    total: 16
   };
 
-  // Precompute Amount column edges
-  const amountStartX = margin + colWidths.serial + colWidths.description + colWidths.hsn + colWidths.qty + colWidths.uom + colWidths.rate + colWidths.gst;
-  const amountRightX = amountStartX + colWidths.amount - 2;
+  const colX = {
+    sr: margin,
+    product: margin + colWidths.sr,
+    qty: margin + colWidths.sr + colWidths.product,
+    uom: margin + colWidths.sr + colWidths.product + colWidths.qty,
+    amount: margin + colWidths.sr + colWidths.product + colWidths.qty + colWidths.uom,
+    taxable: margin + colWidths.sr + colWidths.product + colWidths.qty + colWidths.uom + colWidths.amount,
+    gstPct: margin + colWidths.sr + colWidths.product + colWidths.qty + colWidths.uom + colWidths.amount + colWidths.taxable,
+    gstAmt: margin + colWidths.sr + colWidths.product + colWidths.qty + colWidths.uom + colWidths.amount + colWidths.taxable + colWidths.gstPct,
+    total: margin + colWidths.sr + colWidths.product + colWidths.qty + colWidths.uom + colWidths.amount + colWidths.taxable + colWidths.gstPct + colWidths.gstAmt
+  };
 
-  // Table header
-  pdf.setDrawColor(0, 0, 0);
-  pdf.setLineWidth(0.4);
-  pdf.rect(margin, yPos, tableWidth, 10);
-  
-  pdf.setTextColor(0, 0, 0);
+  const tableHeaderH = 7;
   pdf.setFont("helvetica", "bold");
-  pdf.setFontSize(7);
-  pdf.text("S.No", margin + 2, yPos + 7);
-  pdf.text("DESCRIPTION", margin + colWidths.serial + 2, yPos + 7);
-  pdf.text("HSN", margin + colWidths.serial + colWidths.description + 2, yPos + 7);
-  pdf.text("QTY", margin + colWidths.serial + colWidths.description + colWidths.hsn + 2, yPos + 7);
-  pdf.text("UOM", margin + colWidths.serial + colWidths.description + colWidths.hsn + colWidths.qty + 2, yPos + 7);
-  pdf.text("RATE", margin + colWidths.serial + colWidths.description + colWidths.hsn + colWidths.qty + colWidths.uom + 2, yPos + 7);
-  pdf.text("GST%", margin + colWidths.serial + colWidths.description + colWidths.hsn + colWidths.qty + colWidths.uom + colWidths.rate + 2, yPos + 7);
-  pdf.text("AMOUNT", amountRightX, yPos + 7, { align: "right" });
+  pdf.setFontSize(5.5);
 
-  // Table content
-  yPos += 10;
+  pdf.text("Sr.\nNo.", colX.sr + colWidths.sr / 2, yPos + 2.5, { align: "center" });
+  pdf.text("Product Name", colX.product + 2, yPos + 4.5);
+  pdf.text("Qty", colX.qty + colWidths.qty / 2, yPos + 4.5, { align: "center" });
+  pdf.text("UOM", colX.uom + colWidths.uom / 2, yPos + 4.5, { align: "center" });
+  pdf.text("Amount", colX.amount + colWidths.amount - 1.5, yPos + 4.5, { align: "right" });
+  pdf.text("Taxable Amt.", colX.taxable + colWidths.taxable - 1.5, yPos + 4.5, { align: "right" });
+  pdf.text("GST %", colX.gstPct + colWidths.gstPct / 2, yPos + 4.5, { align: "center" });
+  pdf.text("GST Amt", colX.gstAmt + colWidths.gstAmt - 1.5, yPos + 4.5, { align: "right" });
+  pdf.text("Total", colX.total + colWidths.total - 1.5, yPos + 4.5, { align: "right" });
+
+  yPos += tableHeaderH;
+  pdf.line(margin, yPos, margin + fullWidth, yPos);
+
+  // Vertical header column divider lines
+  const drawColLines = (topY: number, bottomY: number) => {
+    Object.values(colX).slice(1).forEach((x) => {
+      pdf.line(x, topY, x, bottomY);
+    });
+  };
+
+  drawColLines(yPos - tableHeaderH, yPos);
+
+  // Table Body Rows
   pdf.setFont("helvetica", "normal");
-  pdf.setFontSize(7);
-  
+  pdf.setFontSize(5.5);
+
+  let totalQty = 0;
+  let totalTaxable = 0;
+  let totalGstAmt = 0;
+  let grandTotal = 0;
+
+  const tableStartY = yPos;
+
   formData.items.forEach((item, index) => {
-    if (yPos > pageHeight - 40) {
-      pdf.addPage();
-      yPos = 25;
-    }
+    totalQty += Number(item.quantity || 0);
+    totalTaxable += Number(item.amount || 0);
+    totalGstAmt += Number(item.gstAmount || 0);
+    grandTotal += Number(item.totalAmount || 0);
 
-    // Split long descriptions and compute dynamic row height
-    const descX = margin + colWidths.serial + 2;
-    const descMaxWidth = colWidths.description - 4;
-    const descLines = pdf.splitTextToSize(item.description || "", descMaxWidth);
-    const lineHeight = 3.5;
-    const rowHeight = Math.max(9, descLines.length * lineHeight + 2);
+    // Combine Product Name with HSN in brackets as requested: e.g. "BADAM MILK --180ML ( 22029990 )"
+    const displayDesc = item.hsnCode && item.hsnCode.trim()
+      ? `${item.description} ( ${item.hsnCode.trim()} )`
+      : item.description;
 
-    pdf.setDrawColor(0, 0, 0);
-    pdf.setLineWidth(0.3);
-    pdf.rect(margin, yPos, tableWidth, rowHeight);
+    const descLines = pdf.splitTextToSize(displayDesc, colWidths.product - 3);
+    const rowH = Math.max(5.5, descLines.length * 3 + 2);
 
-    const baseY = yPos + 5;
+    const midY = yPos + 3.5;
 
-    // S. No
-    pdf.text((index + 1).toString(), margin + colWidths.serial / 2, baseY, { align: "center" });
-    // Description (multi-line)
-    pdf.text(descLines, descX, baseY);
-    // HSN
-    pdf.text(item.hsnCode || "", margin + colWidths.serial + colWidths.description + 2, baseY);
-    // Qty
-    pdf.text(item.quantity.toString(), margin + colWidths.serial + colWidths.description + colWidths.hsn + colWidths.qty / 2, baseY, { align: "center" });
-    // UOM
-    pdf.text(item.uom || "BOX", margin + colWidths.serial + colWidths.description + colWidths.hsn + colWidths.qty + colWidths.uom / 2, baseY, { align: "center" });
-    // Rate
-    pdf.text(item.rate.toFixed(2), margin + colWidths.serial + colWidths.description + colWidths.hsn + colWidths.qty + colWidths.uom + 2, baseY);
-    // GST%
-    pdf.text(`${item.gstRate}%`, margin + colWidths.serial + colWidths.description + colWidths.hsn + colWidths.qty + colWidths.uom + colWidths.rate + colWidths.gst / 2, baseY, { align: "center" });
-    // Amount (right aligned)
-    pdf.text(item.totalAmount.toFixed(2), amountRightX, baseY, { align: "right" });
+    pdf.text((index + 1).toString(), colX.sr + colWidths.sr / 2, midY, { align: "center" });
+    pdf.text(descLines, colX.product + 1.5, yPos + 3);
+    pdf.text((item.quantity || 0).toString(), colX.qty + colWidths.qty / 2, midY, { align: "center" });
+    pdf.text(item.uom || "case", colX.uom + colWidths.uom / 2, midY, { align: "center" });
+    pdf.text((item.rate || 0).toFixed(2), colX.amount + colWidths.amount - 1.5, midY, { align: "right" });
+    pdf.text((item.amount || 0).toFixed(2), colX.taxable + colWidths.taxable - 1.5, midY, { align: "right" });
+    pdf.text(`${item.gstRate || 0}`, colX.gstPct + colWidths.gstPct / 2, midY, { align: "center" });
+    pdf.text((item.gstAmount || 0).toFixed(2), colX.gstAmt + colWidths.gstAmt - 1.5, midY, { align: "right" });
+    pdf.text((item.totalAmount || 0).toFixed(2), colX.total + colWidths.total - 1.5, midY, { align: "right" });
 
-    yPos += rowHeight;
+    yPos += rowH;
+    pdf.line(margin, yPos, margin + fullWidth, yPos);
+    drawColLines(yPos - rowH, yPos);
   });
 
-  // Total row with proper ordering and spacing: TOTAL | CGST/SGST ... | Final amount
-  pdf.setDrawColor(0, 0, 0);
-  pdf.setLineWidth(0.4);
-  const totalRowHeight = 9;
-  pdf.rect(margin, yPos, tableWidth, totalRowHeight);
+  // Total Summary Row
+  const totalRowH = 6;
+  pdf.setFont("helvetica", "bold");
+  pdf.setFontSize(6);
+
+  pdf.text("TOTAL:", colX.product + colWidths.product - 2, yPos + 4, { align: "right" });
+  pdf.text(totalQty.toString(), colX.qty + colWidths.qty / 2, yPos + 4, { align: "center" });
+  pdf.text(`₹${totalTaxable.toFixed(2)}`, colX.taxable + colWidths.taxable - 1.5, yPos + 4, { align: "right" });
+  pdf.text(`₹${totalGstAmt.toFixed(2)}`, colX.gstAmt + colWidths.gstAmt - 1.5, yPos + 4, { align: "right" });
+  pdf.text(`₹${grandTotal.toFixed(2)}`, colX.total + colWidths.total - 1.5, yPos + 4, { align: "right" });
+
+  yPos += totalRowH;
+  pdf.line(margin, yPos, margin + fullWidth, yPos);
+  drawColLines(yPos - totalRowH, yPos);
+
+  // 4. Footer Section: Bank Details (Left) & Authorised Signatory (Right)
+  const footerH = pageHeight - margin - yPos;
+  const bankBoxW = 75;
 
   pdf.setFont("helvetica", "bold");
+  pdf.setFontSize(6.5);
+  pdf.text("Bank Details :", margin + 3, yPos + 5);
+
+  pdf.setFontSize(6);
+  pdf.text(`Bank Name : ${ENTERPRISE_DETAILS.bankName}`, margin + 3, yPos + 9);
+  pdf.text(`Account No : ${ENTERPRISE_DETAILS.accountNumber}`, margin + 3, yPos + 13);
+  pdf.text(`IFSC Code : ${ENTERPRISE_DETAILS.ifscCode}`, margin + 3, yPos + 17);
+
+  // Authorised Signatory Right
   pdf.setFontSize(8);
-
-  // Left: TOTAL label
-  const totalLabelX = margin + 2;
-  const totalLabelY = yPos + 6;
-  pdf.text("TOTAL", totalLabelX, totalLabelY);
-
-  // Middle: CGST/SGST (or IGST) with better spacing
-  const cgstX = margin + tableWidth * 0.38;
-  const sgstX = margin + tableWidth * 0.64;
-  if (summary.isInterstate) {
-    pdf.text(`IGST: ${summary.igst.toFixed(2)}`, cgstX, totalLabelY);
-  } else {
-    pdf.text(`CGST: ${summary.cgst.toFixed(2)}`, cgstX, totalLabelY);
-    pdf.text(`SGST: ${summary.sgst.toFixed(2)}`, sgstX, totalLabelY);
-  }
-
-  // Right: Final amount aligned to the right edge of the Amount column
-  pdf.text(summary.total.toFixed(2), amountRightX, totalLabelY, { align: "right" });
-  yPos += totalRowHeight + 3;
-
-  // Signature section - Client Signature on left, Authorised Signatory on right
-  pdf.setTextColor(0, 0, 0);
-  pdf.setFontSize(9);
   pdf.setFont("helvetica", "bold");
-  
-  // Client Signature - left side
-  pdf.text("Client Signature:", margin + 5, yPos);
-  
-  // Client signature line
-  const clientSigLineY = yPos + 10;
-  pdf.setDrawColor(100, 100, 100);
-  pdf.line(margin + 5, clientSigLineY, margin + 45, clientSigLineY);
-  
+  pdf.text(ENTERPRISE_DETAILS.businessName.toUpperCase(), margin + fullWidth - 15, yPos + 8, { align: "right" });
+
   pdf.setFontSize(7);
   pdf.setFont("helvetica", "normal");
-  pdf.text("Sign & Date", margin + 5, clientSigLineY + 5);
-  
-  // Authorised Signatory - right side
-  pdf.setFontSize(9);
-  pdf.setFont("helvetica", "bold");
-  const authSignX = pageWidth - margin - 50;
-  pdf.text("Authorised Signatory:", authSignX, yPos);
-  
-  // Authorised signature line
-  pdf.setDrawColor(100, 100, 100);
-  pdf.line(authSignX, clientSigLineY, authSignX + 45, clientSigLineY);
-  
-  pdf.setFontSize(7);
-  pdf.setFont("helvetica", "normal");
-  pdf.text("Sign & Date", authSignX, clientSigLineY + 5);
-  
-  pdf.setTextColor(0, 0, 0);
-  yPos = clientSigLineY + 8;
-  
-  // Amount in words - after signature
-  yPos += 8;
-  pdf.setFontSize(9);
-  pdf.setFont("helvetica", "italic");
-  const amountInWords = numberToWords(Math.floor(summary.total));
-  const wordsText = `Amount in words: ${amountInWords.charAt(0).toUpperCase() + amountInWords.slice(1)} rupees only`;
-  
-  pdf.setFillColor(248, 248, 248);
-  pdf.rect(margin, yPos, pageWidth - 2 * margin, 13, 'F');
-  pdf.setDrawColor(230, 230, 230);
-  pdf.rect(margin, yPos, pageWidth - 2 * margin, 13);
-  
-  const splitText = pdf.splitTextToSize(wordsText, pageWidth - 2 * margin - 4);
-  pdf.text(splitText, margin + 2, yPos + 8);
-  yPos += 16;
-  
-  // Compact notes if present
-  if (formData.notes && formData.notes.trim()) {
-    pdf.setFontSize(9);
-    pdf.setFont("helvetica", "bold");
-    pdf.text("NOTES:", margin, yPos);
-    yPos += 6;
-    pdf.setFont("helvetica", "normal");
-    pdf.setFontSize(8);
-    
-    const notesHeight = 18;
-    pdf.setFillColor(248, 248, 248);
-    pdf.rect(margin, yPos, pageWidth - 2 * margin, notesHeight, 'F');
-    
-    const notesSplit = pdf.splitTextToSize(formData.notes.trim(), pageWidth - 2 * margin - 4);
-    pdf.text(notesSplit, margin + 2, yPos + 5);
-    yPos += notesHeight + 4;
-  }
-  
-  console.log("About to enter try block for saving/downloading");
+  pdf.text("Authorised Signatory", margin + fullWidth - 15, pageHeight - margin - 5, { align: "right" });
+
+  // Save to database & localStorage
   try {
-    console.log("Inside try block, checking if user is logged in:", { userId });
-    // Save to database if user is logged in
     if (userId) {
-      console.log("User is logged in, attempting to save to database");
-      const invoiceNumberStr = invoiceNumber.toString();
       await supabase.from('invoices').insert({
         user_id: userId,
-        invoice_number: invoiceNumberStr,
+        invoice_number: invoiceNoFormatted,
         business_name: ENTERPRISE_DETAILS.businessName,
         client_name: formData.clientName,
-        total_amount: summary.total,
+        total_amount: grandTotal,
         invoice_data: JSON.parse(JSON.stringify({
           formData,
           summary,
+          invoiceNumber: invoiceNoFormatted,
           createdAt: new Date().toISOString()
         }))
       });
-      console.log("Successfully saved to database");
-    } else {
-      console.log("No user logged in, skipping database save");
     }
 
-    // Also store in localStorage
     const invoiceData = {
-      id: invoiceNumber.toString(),
+      id: invoiceNoFormatted,
       clientName: formData.clientName,
       date: new Date().toISOString().split('T')[0],
-      total: summary.total,
+      total: grandTotal,
       createdAt: new Date().toISOString()
     };
     
     const existingInvoices = JSON.parse(localStorage.getItem('invoiceHistory') || '[]');
     const updatedInvoices = [invoiceData, ...existingInvoices];
     localStorage.setItem('invoiceHistory', JSON.stringify(updatedInvoices));
-    
-    // Download
-    const fileName = `Invoice_${invoiceNumber}_${formData.clientName.replace(/[^a-zA-Z0-9]/g, '_')}.pdf`;
-    console.log("About to download PDF with filename:", fileName);
+
+    const fileName = `Invoice_${invoiceNoFormatted}_${(formData.clientName || "Client").replace(/[^a-zA-Z0-9]/g, '_')}.pdf`;
     pdf.save(fileName);
-    console.log("PDF download initiated successfully");
-    
     return true;
   } catch (error) {
     console.error('Error saving invoice:', error);
-    
-    // Still download the PDF even if saving fails
-    const fileName = `Invoice_${invoiceNumber}_${formData.clientName.replace(/[^a-zA-Z0-9]/g, '_')}.pdf`;
+    const fileName = `Invoice_${invoiceNoFormatted}_${(formData.clientName || "Client").replace(/[^a-zA-Z0-9]/g, '_')}.pdf`;
     pdf.save(fileName);
-    
     return false;
   }
 };
