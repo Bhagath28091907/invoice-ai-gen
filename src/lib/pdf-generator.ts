@@ -102,13 +102,25 @@ export const generateInvoicePDF = async (
   pdf.setLineWidth(0.3);
   pdf.line(margin, yPos, margin + fullWidth, yPos);
 
-  // GST, Gopal Chips & FSSAI Banner Row
-  const bannerH = 6;
-  pdf.setFontSize(7.2);
+  // GST, GOPAL CHIPS badge & FSSAI Banner Row
+  const bannerH = 7;
+  pdf.setFontSize(7);
   pdf.setFont("helvetica", "bold");
-  pdf.text(`GST No. : ${ENTERPRISE_DETAILS.gstNumber}`, margin + 2, yPos + 4.2);
-  pdf.text("Gopal Chips", margin + fullWidth / 2, yPos + 4.2, { align: "center" });
-  pdf.text(`FSSAI No. : ${ENTERPRISE_DETAILS.foodLicenseNumber}`, margin + fullWidth - 2, yPos + 4.2, { align: "right" });
+  pdf.text(`GST No. : ${ENTERPRISE_DETAILS.gstNumber}`, margin + 2, yPos + 4.6);
+
+  const badgeText = "GOPAL CHIPS";
+  pdf.setFontSize(7.2);
+  const badgeW = pdf.getTextWidth(badgeText) + 4;
+  const badgeH = 4.6;
+  const badgeX = margin + fullWidth / 2 - badgeW / 2;
+  const badgeY = yPos + (bannerH - badgeH) / 2;
+  pdf.setLineWidth(0.35);
+  pdf.roundedRect(badgeX, badgeY, badgeW, badgeH, 0.8, 0.8);
+  pdf.text(badgeText, margin + fullWidth / 2, yPos + 4.6, { align: "center" });
+
+  pdf.setFontSize(7);
+  pdf.setLineWidth(0.3);
+  pdf.text(`FSSAI No. : ${ENTERPRISE_DETAILS.foodLicenseNumber}`, margin + fullWidth - 2, yPos + 4.6, { align: "right" });
 
   yPos += bannerH;
   pdf.line(margin, yPos, margin + fullWidth, yPos);
@@ -166,17 +178,17 @@ export const generateInvoicePDF = async (
   pdf.setLineWidth(0.3);
   pdf.line(margin, yPos, margin + fullWidth, yPos);
 
-  // 3. Items Table Columns
+  // 3. Items Table Columns (Taxable Amt. and GST % removed; CGST and SGST % added; GST Amt kept)
   // Full width = 138 mm
   const colWidths = {
     sr: 7,
-    product: 42,
+    product: 46,
     qty: 8,
     uom: 9,
     amount: 16,
-    taxable: 18,
-    gstPct: 8,
-    gstAmt: 13,
+    cgst: 10.5,
+    sgst: 10.5,
+    gstAmt: 14,
     total: 17
   };
 
@@ -186,10 +198,10 @@ export const generateInvoicePDF = async (
     qty: margin + colWidths.sr + colWidths.product,
     uom: margin + colWidths.sr + colWidths.product + colWidths.qty,
     amount: margin + colWidths.sr + colWidths.product + colWidths.qty + colWidths.uom,
-    taxable: margin + colWidths.sr + colWidths.product + colWidths.qty + colWidths.uom + colWidths.amount,
-    gstPct: margin + colWidths.sr + colWidths.product + colWidths.qty + colWidths.uom + colWidths.amount + colWidths.taxable,
-    gstAmt: margin + colWidths.sr + colWidths.product + colWidths.qty + colWidths.uom + colWidths.amount + colWidths.taxable + colWidths.gstPct,
-    total: margin + colWidths.sr + colWidths.product + colWidths.qty + colWidths.uom + colWidths.amount + colWidths.taxable + colWidths.gstPct + colWidths.gstAmt
+    cgst: margin + colWidths.sr + colWidths.product + colWidths.qty + colWidths.uom + colWidths.amount,
+    sgst: margin + colWidths.sr + colWidths.product + colWidths.qty + colWidths.uom + colWidths.amount + colWidths.cgst,
+    gstAmt: margin + colWidths.sr + colWidths.product + colWidths.qty + colWidths.uom + colWidths.amount + colWidths.cgst + colWidths.sgst,
+    total: margin + colWidths.sr + colWidths.product + colWidths.qty + colWidths.uom + colWidths.amount + colWidths.cgst + colWidths.sgst + colWidths.gstAmt
   };
 
   const drawColLines = (topY: number, bottomY: number) => {
@@ -208,8 +220,8 @@ export const generateInvoicePDF = async (
     pdf.text("Qty", colX.qty + colWidths.qty / 2, yPos + 5, { align: "center" });
     pdf.text("UOM", colX.uom + colWidths.uom / 2, yPos + 5, { align: "center" });
     pdf.text("Amount", colX.amount + colWidths.amount - 1.5, yPos + 5, { align: "right" });
-    pdf.text("Taxable Amt.", colX.taxable + colWidths.taxable - 1.5, yPos + 5, { align: "right" });
-    pdf.text("GST%", colX.gstPct + colWidths.gstPct / 2, yPos + 5, { align: "center" });
+    pdf.text("CGST", colX.cgst + colWidths.cgst / 2, yPos + 5, { align: "center" });
+    pdf.text("SGST", colX.sgst + colWidths.sgst / 2, yPos + 5, { align: "center" });
     pdf.text("GST Amt", colX.gstAmt + colWidths.gstAmt - 1.5, yPos + 5, { align: "right" });
     pdf.text("Total", colX.total + colWidths.total - 1.5, yPos + 5, { align: "right" });
 
@@ -222,13 +234,11 @@ export const generateInvoicePDF = async (
 
   // Table Body Rows
   let totalQty = 0;
-  let totalTaxable = 0;
   let totalGstAmt = 0;
   let grandTotal = 0;
 
   formData.items.forEach((item, index) => {
     totalQty += Number(item.quantity || 0);
-    totalTaxable += Number(item.amount || 0);
     totalGstAmt += Number(item.gstAmount || 0);
     grandTotal += Number(item.totalAmount || 0);
 
@@ -251,14 +261,16 @@ export const generateInvoicePDF = async (
     pdf.setFont("helvetica", "normal");
     pdf.setFontSize(7);
     const midY = yPos + 4.3;
+    const halfGstPct = (Number(item.gstRate || 0) / 2);
+    const halfGstStr = `${Number.isInteger(halfGstPct) ? halfGstPct : halfGstPct.toFixed(1)}%`;
 
     pdf.text((index + 1).toString(), colX.sr + colWidths.sr / 2, midY, { align: "center" });
     pdf.text(descLines, colX.product + 1.5, yPos + 3.8);
     pdf.text((item.quantity || 0).toString(), colX.qty + colWidths.qty / 2, midY, { align: "center" });
     pdf.text(item.uom || "case", colX.uom + colWidths.uom / 2, midY, { align: "center" });
     pdf.text((item.rate || 0).toFixed(2), colX.amount + colWidths.amount - 1.5, midY, { align: "right" });
-    pdf.text((item.amount || 0).toFixed(2), colX.taxable + colWidths.taxable - 1.5, midY, { align: "right" });
-    pdf.text(`${item.gstRate || 0}`, colX.gstPct + colWidths.gstPct / 2, midY, { align: "center" });
+    pdf.text(halfGstStr, colX.cgst + colWidths.cgst / 2, midY, { align: "center" });
+    pdf.text(halfGstStr, colX.sgst + colWidths.sgst / 2, midY, { align: "center" });
     pdf.text((item.gstAmount || 0).toFixed(2), colX.gstAmt + colWidths.gstAmt - 1.5, midY, { align: "right" });
     pdf.text((item.totalAmount || 0).toFixed(2), colX.total + colWidths.total - 1.5, midY, { align: "right" });
 
@@ -280,7 +292,6 @@ export const generateInvoicePDF = async (
 
   pdf.text("TOTAL:", colX.product + colWidths.product - 2, yPos + 4.8, { align: "right" });
   pdf.text(totalQty.toString(), colX.qty + colWidths.qty / 2, yPos + 4.8, { align: "center" });
-  pdf.text(totalTaxable.toFixed(2), colX.taxable + colWidths.taxable - 1.5, yPos + 4.8, { align: "right" });
   pdf.text(totalGstAmt.toFixed(2), colX.gstAmt + colWidths.gstAmt - 1.5, yPos + 4.8, { align: "right" });
   pdf.text(grandTotal.toFixed(2), colX.total + colWidths.total - 1.5, yPos + 4.8, { align: "right" });
 

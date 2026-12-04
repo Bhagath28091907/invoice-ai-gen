@@ -149,7 +149,9 @@ export const InvoiceBillSheet: React.FC<InvoiceBillSheetProps> = ({
           <span>GST No. : </span>
           <span className="font-black text-black">{ENTERPRISE_DETAILS.gstNumber}</span>
         </div>
-        <div className="font-black text-black">Gopal Chips</div>
+        <div className="font-black text-black uppercase tracking-wide border border-black rounded px-2 py-0.5 bg-white">
+          GOPAL CHIPS
+        </div>
         <div>
           <span>FSSAI No. : </span>
           <span className="font-black text-black">{ENTERPRISE_DETAILS.foodLicenseNumber}</span>
@@ -226,8 +228,9 @@ export const InvoiceBillSheet: React.FC<InvoiceBillSheetProps> = ({
               <th className="p-2 border-r border-black w-14 text-center">Qty</th>
               <th className="p-2 border-r border-black w-16 text-center">UOM</th>
               <th className="p-2 border-r border-black w-20 text-right">Amount</th>
-              <th className="p-2 border-r border-black w-24 text-right">Taxable Amt.</th>
               <th className="p-2 border-r border-black w-16 text-center">GST %</th>
+              <th className="p-2 border-r border-black w-14 text-center">CGST</th>
+              <th className="p-2 border-r border-black w-14 text-center">SGST</th>
               <th className="p-2 border-r border-black w-20 text-right">GST Amt</th>
               <th className="p-2 border-r border-black w-24 text-right">Total</th>
               <th className="p-2 w-10 text-center"></th>
@@ -356,12 +359,7 @@ export const InvoiceBillSheet: React.FC<InvoiceBillSheetProps> = ({
                   />
                 </td>
 
-                {/* Taxable Amt (amount = qty * rate) */}
-                <td className="p-1.5 border-r border-black text-right font-semibold text-gray-900 pr-2">
-                  ₹{item.amount.toFixed(2)}
-                </td>
-
-                {/* GST % */}
+                {/* GST % (for editing; omitted when printing PDF) */}
                 <td className="p-1.5 border-r border-black">
                   <Select
                     value={item.gstRate.toString()}
@@ -378,6 +376,22 @@ export const InvoiceBillSheet: React.FC<InvoiceBillSheetProps> = ({
                       ))}
                     </SelectContent>
                   </Select>
+                </td>
+
+                {/* CGST % (auto half of GST %) */}
+                <td className="p-1.5 border-r border-black text-center font-semibold text-gray-900">
+                  {(() => {
+                    const half = Number(item.gstRate || 0) / 2;
+                    return `${Number.isInteger(half) ? half : half.toFixed(1)}%`;
+                  })()}
+                </td>
+
+                {/* SGST % (auto half of GST %) */}
+                <td className="p-1.5 border-r border-black text-center font-semibold text-gray-900">
+                  {(() => {
+                    const half = Number(item.gstRate || 0) / 2;
+                    return `${Number.isInteger(half) ? half : half.toFixed(1)}%`;
+                  })()}
                 </td>
 
                 {/* GST Amt */}
@@ -415,9 +429,8 @@ export const InvoiceBillSheet: React.FC<InvoiceBillSheetProps> = ({
               </td>
               <td className="p-2 border-r border-black"></td>
               <td className="p-2 border-r border-black"></td>
-              <td className="p-2 border-r border-black text-right pr-2">
-                ₹{totalTaxable.toFixed(2)}
-              </td>
+              <td className="p-2 border-r border-black"></td>
+              <td className="p-2 border-r border-black"></td>
               <td className="p-2 border-r border-black"></td>
               <td className="p-2 border-r border-black text-right pr-2">
                 ₹{totalGst.toFixed(2)}
