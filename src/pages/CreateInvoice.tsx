@@ -62,7 +62,7 @@ const CreateInvoice = () => {
   const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
   const [clearDialogOpen, setClearDialogOpen] = useState(false);
   const [items, setItems] = useState<InvoiceItem[]>(() => [createEmptyInvoiceItem()]);
-  const [invoiceNumberStr, setInvoiceNumberStr] = useState<string>("KD-2627-000001");
+  const [invoiceNumberStr, setInvoiceNumberStr] = useState<string>("KG-2627-000001");
 
   const form = useForm<InvoiceFormData>({
     resolver: zodResolver(invoiceSchema),
@@ -97,7 +97,7 @@ const CreateInvoice = () => {
         }
         const yr = new Date().getFullYear().toString().slice(-2);
         const nextYr = (new Date().getFullYear() + 1).toString().slice(-2);
-        setInvoiceNumberStr(`KD-${yr}${nextYr}-${num.toString().padStart(6, '0')}`);
+        setInvoiceNumberStr(`KG-${yr}${nextYr}-${num.toString().padStart(6, '0')}`);
       } catch (e) {
         console.error(e);
       }

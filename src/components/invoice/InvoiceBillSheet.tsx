@@ -33,7 +33,7 @@ export const InvoiceBillSheet: React.FC<InvoiceBillSheetProps> = ({
   items,
   onItemsChange,
   register,
-  invoiceNumber = "KD-2627-000001",
+  invoiceNumber = "KG-2627-000001",
 }) => {
   const { user } = useAuth();
   const { customItems, isLoading, refetch } = useCustomItems(user?.id);
@@ -149,6 +149,7 @@ export const InvoiceBillSheet: React.FC<InvoiceBillSheetProps> = ({
           <span>GST No. : </span>
           <span className="font-black text-black">{ENTERPRISE_DETAILS.gstNumber}</span>
         </div>
+        <div className="font-black text-black">Gopal Chips</div>
         <div>
           <span>FSSAI No. : </span>
           <span className="font-black text-black">{ENTERPRISE_DETAILS.foodLicenseNumber}</span>
